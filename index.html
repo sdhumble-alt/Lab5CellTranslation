@@ -1,0 +1,903 @@
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover">
+<title>Cell Translation Simulation</title>
+<meta name="claude:viewport-fit-sides" content="cover">
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=IBM+Plex+Mono:wght@400;500&family=IBM+Plex+Sans:wght@400;500;600&family=Space+Grotesk:wght@500;600&display=swap">
+<style>
+/* Layout: three bench panels side by side — controls | live ribosome | assay data; stacks on narrow screens. */
+:root{
+  --bg:#eef2f1; --surface:#ffffff; --surface-2:#f5f8f7; --ink:#14201d; --muted:#56635f; --line:#d3dcd9;
+  --accent:#0d7a6a; --accent-ink:#ffffff; --accent-soft:#d8efea;
+  --warn:#b45309; --warn-soft:#fdf0dc; --crit:#c42b2b; --crit-soft:#fbe3e3; --good:#16794a; --good-soft:#dcf2e6; --info-soft:#e4ecf8; --info:#2b5aa8;
+  /* molecules */
+  --m-mrna:#c2410c; --m-trna:#3e5fcf; --m-aa:#1a9a58; --m-lsu:#8b78d0; --m-ssu:#a99be0; --m-ef1:#0f9bb1; --m-ef2:#14607a;
+  --m-gtp:#f2b600; --m-atp:#e8590c; --m-lock:#d62828; --m-puro:#a21caf; --m-rf:#6b7280; --m-apy:#2f9e44;
+  /* trial series (validated categorical order) */
+  --s1:#2a78d6; --s2:#eb6834; --s3:#1baf7a; --s4:#eda100; --s5:#e87ba4; --s6:#008300;
+  --f-display:"Space Grotesk",system-ui,sans-serif; --f-body:"IBM Plex Sans",system-ui,-apple-system,sans-serif; --f-mono:"IBM Plex Mono",ui-monospace,Menlo,monospace;
+}
+@media (prefers-color-scheme: dark){:root:not([data-theme="light"]){
+  --bg:#0e1413; --surface:#162019; --surface-2:#1b2624; --ink:#e6eeec; --muted:#9caca7; --line:#2b3936;
+  --accent:#3cc0a8; --accent-ink:#06211c; --accent-soft:#173a34;
+  --warn:#f0a648; --warn-soft:#3a2a12; --crit:#ff7b7b; --crit-soft:#3d1a1a; --good:#5fd39a; --good-soft:#163323; --info-soft:#1b2a44; --info:#8fb4f0;
+  --m-mrna:#ff8a4c; --m-trna:#7d97ff; --m-aa:#45d18a; --m-lsu:#a594f0; --m-ssu:#c0b4f5; --m-ef1:#35c6dc; --m-ef2:#4fa3c2;
+  --m-gtp:#ffd23f; --m-atp:#ff8f4a; --m-lock:#ff5a5a; --m-puro:#e06cf0; --m-rf:#a8b0bd; --m-apy:#5fd36f;
+  --s1:#3987e5; --s2:#d95926; --s3:#199e70; --s4:#c98500; --s5:#d55181; --s6:#0ca30c;
+  color-scheme:dark}}
+:root[data-theme="dark"]{
+  --bg:#0e1413; --surface:#162019; --surface-2:#1b2624; --ink:#e6eeec; --muted:#9caca7; --line:#2b3936;
+  --accent:#3cc0a8; --accent-ink:#06211c; --accent-soft:#173a34;
+  --warn:#f0a648; --warn-soft:#3a2a12; --crit:#ff7b7b; --crit-soft:#3d1a1a; --good:#5fd39a; --good-soft:#163323; --info-soft:#1b2a44; --info:#8fb4f0;
+  --m-mrna:#ff8a4c; --m-trna:#7d97ff; --m-aa:#45d18a; --m-lsu:#a594f0; --m-ssu:#c0b4f5; --m-ef1:#35c6dc; --m-ef2:#4fa3c2;
+  --m-gtp:#ffd23f; --m-atp:#ff8f4a; --m-lock:#ff5a5a; --m-puro:#e06cf0; --m-rf:#a8b0bd; --m-apy:#5fd36f;
+  --s1:#3987e5; --s2:#d95926; --s3:#199e70; --s4:#c98500; --s5:#d55181; --s6:#0ca30c;
+  color-scheme:dark}
+
+*{box-sizing:border-box}
+body{background:var(--bg);color:var(--ink);font-family:var(--f-body);font-size:14px;line-height:1.45;
+  padding-left:max(16px,env(safe-area-inset-left,0px));padding-right:max(16px,env(safe-area-inset-right,0px));padding-block:18px 28px}
+.wrap{max-width:1500px;margin:0 auto;display:grid;gap:14px}
+.eyebrow{font-family:var(--f-mono);font-size:11px;letter-spacing:.08em;text-transform:uppercase;color:var(--accent);font-weight:500}
+h1{font-family:var(--f-display);font-weight:600;font-size:clamp(19px,2.2vw,25px);line-height:1.2;margin:0;text-wrap:balance}
+.app{display:grid;grid-template-columns:minmax(250px,290px) minmax(0,1fr) minmax(320px,410px);gap:14px;align-items:start}
+@media (max-width:1180px){.app{grid-template-columns:minmax(250px,290px) minmax(0,1fr)} .data{grid-column:1/-1}}
+@media (max-width:760px){.app{grid-template-columns:minmax(0,1fr)}}
+.panel{background:var(--surface);border:1px solid var(--line);border-radius:10px;padding:14px;display:grid;gap:14px;min-width:0}
+.ph{display:flex;align-items:baseline;justify-content:space-between;gap:8px}
+.ph h2{font-family:var(--f-display);font-size:15px;font-weight:600;margin:0}
+.ph .tag{font-family:var(--f-mono);font-size:11px;color:var(--muted)}
+.group{display:grid;gap:6px}
+.lbl{font-size:11px;letter-spacing:.07em;text-transform:uppercase;color:var(--muted);font-weight:600;display:flex;justify-content:space-between;align-items:baseline}
+.lbl output{font-family:var(--f-mono);font-size:13px;letter-spacing:0;text-transform:none;color:var(--ink);font-weight:500}
+textarea,select,input[type=number]{font:inherit;color:var(--ink);background:var(--surface-2);border:1px solid var(--line);border-radius:7px;padding:7px 9px;width:100%}
+textarea{resize:vertical;min-height:62px;font-size:13px}
+input[type=range]{width:100%;accent-color:var(--accent)}
+.seg{display:grid;grid-template-columns:1fr 1fr;border:1px solid var(--line);border-radius:8px;overflow:hidden}
+.seg button{font:inherit;font-size:12.5px;border:0;background:var(--surface-2);color:var(--muted);padding:7px 6px;cursor:pointer;line-height:1.25}
+.seg button strong{display:block;font-size:13.5px;color:var(--ink);font-weight:600}
+.seg button[aria-pressed="true"]{background:var(--accent-soft);color:var(--ink);box-shadow:inset 0 -2px 0 var(--accent)}
+.inj{display:grid;grid-template-columns:auto 72px auto;align-items:center;gap:6px;font-size:13px;color:var(--muted)}
+.btns{display:grid;grid-template-columns:1fr 1fr 1fr;gap:6px}
+button.b{font:inherit;font-weight:600;font-size:13px;border-radius:8px;padding:9px 8px;cursor:pointer;border:1px solid var(--line);background:var(--surface-2);color:var(--ink)}
+button.b.primary{background:var(--accent);color:var(--accent-ink);border-color:var(--accent)}
+button.b:disabled{opacity:.45;cursor:not-allowed}
+button:focus-visible,select:focus-visible,input:focus-visible,textarea:focus-visible,summary:focus-visible{outline:2px solid var(--accent);outline-offset:2px}
+.hint{font-size:12px;color:var(--muted);margin:0}
+.stage{position:relative;border:1px solid var(--line);border-radius:8px;overflow:hidden;background:var(--surface-2)}
+canvas{display:block;width:100%}
+#vis{aspect-ratio:640/470}
+.status{display:flex;gap:10px;align-items:flex-start;padding:10px 12px;border-radius:8px;background:var(--surface-2);border:1px solid var(--line)}
+.pill{flex:none;font-family:var(--f-mono);font-size:11px;font-weight:500;letter-spacing:.04em;text-transform:uppercase;padding:3px 8px;border-radius:999px;background:var(--line);color:var(--ink);margin-top:1px}
+.pill.good{background:var(--good-soft);color:var(--good)} .pill.warn{background:var(--warn-soft);color:var(--warn)} .pill.crit{background:var(--crit-soft);color:var(--crit)} .pill.info{background:var(--info-soft);color:var(--info)}
+.status p{margin:0;font-size:13.5px}
+.caption{font-family:var(--f-mono);font-size:12px;color:var(--muted);min-height:1.5em;margin:0}
+.key{display:flex;flex-wrap:wrap;gap:6px 14px;font-size:12px;color:var(--muted)}
+.key span{display:inline-flex;align-items:center;gap:5px}
+.key i{width:11px;height:11px;border-radius:50%;display:inline-block}
+.readouts{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:8px}
+.ro{background:var(--surface-2);border:1px solid var(--line);border-radius:8px;padding:8px 10px;min-width:0}
+.ro .k{font-size:10.5px;letter-spacing:.06em;text-transform:uppercase;color:var(--muted);font-weight:600}
+.ro .v{font-family:var(--f-mono);font-size:17px;font-weight:500;font-variant-numeric:tabular-nums;white-space:nowrap}
+.ro .v small{font-size:11px;color:var(--muted);margin-left:2px}
+.legend{display:grid;gap:4px}
+.trial{display:grid;grid-template-columns:minmax(0,1fr) auto auto;align-items:center;gap:8px;padding:5px 7px;border-radius:7px;border:1px solid transparent;cursor:pointer;font-size:12.5px;background:none;color:var(--ink);font-family:inherit;text-align:left;width:100%}
+.trial[aria-pressed="true"]{border-color:var(--line);background:var(--surface-2)}
+.trial .sw{width:14px;height:4px;border-radius:2px}
+.trial .nm{min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.trial .rt{font-family:var(--f-mono);font-size:12px;color:var(--muted)}
+.trial .x{border:0;background:none;color:var(--muted);cursor:pointer;font-size:15px;padding:0 3px;line-height:1}
+.tablewrap{overflow-x:auto;border:1px solid var(--line);border-radius:8px}
+table{border-collapse:collapse;width:100%;font-size:12.5px;font-variant-numeric:tabular-nums}
+th,td{padding:5px 6px;text-align:right;white-space:nowrap;border-bottom:1px solid var(--line)}
+th{font-size:11.5px;line-height:1.25;white-space:pre-line;vertical-align:bottom;color:var(--muted);font-weight:600;background:var(--surface-2);position:sticky;top:0}
+th:first-child,td:first-child{text-align:left}
+td{font-family:var(--f-mono)}
+tr.injrow td{background:var(--crit-soft)}
+tbody tr:last-child td{border-bottom:0}
+@media (max-width:420px){table{font-size:11.5px} th{font-size:10.5px} th,td{padding:5px 4px}}
+.empty{white-space:normal!important;color:var(--muted);text-align:center!important;font-family:var(--f-body)!important;padding:14px!important}
+.row{display:flex;flex-wrap:wrap;gap:6px;align-items:center}
+.row .b{padding:7px 10px;font-size:12.5px}
+.note{font-size:12px;color:var(--muted)}
+@media (prefers-reduced-motion: reduce){*{scroll-behavior:auto}}
+</style>
+
+<div class="wrap">
+  <header><h1>Cell Translation Simulation</h1></header>
+
+  <main class="app">
+    <!-- LEFT: lab bench -->
+    <section class="panel" aria-labelledby="h-bench">
+      <div class="ph"><h2 id="h-bench">Lab bench</h2><span class="tag" id="trialTag">Trial 1</span></div>
+
+
+      <div class="group">
+        <span class="lbl">Cell extract</span>
+        <div class="seg" role="group" aria-label="Cell extract">
+          <button type="button" id="sys80" aria-pressed="true"><strong>Eukaryotic 80S</strong>rabbit reticulocyte</button>
+          <button type="button" id="sys70" aria-pressed="false"><strong>Prokaryotic 70S</strong>E. coli S30</button>
+        </div>
+      </div>
+
+      <div class="group">
+        <label class="lbl" for="atp">ATP (initial) <output id="atpOut">3.0 mM</output></label>
+        <input type="range" id="atp" min="0" max="5" step="0.1" value="3">
+        <p class="hint">Powers tRNA charging by aminoacyl-tRNA synthetases.</p>
+      </div>
+      <div class="group">
+        <label class="lbl" for="gtp">GTP (initial) <output id="gtpOut">3.0 mM</output></label>
+        <input type="range" id="gtp" min="0" max="5" step="0.1" value="3">
+        <p class="hint">Powers tRNA delivery and translocation by elongation factors.</p>
+      </div>
+
+      <div class="group">
+        <label class="lbl" for="inh">Inhibitor</label>
+        <select id="inh">
+          <option value="none">None (control)</option>
+          <option value="chx">Cycloheximide</option>
+          <option value="puro">Puromycin</option>
+          <option value="cam">Chloramphenicol</option>
+          <option value="apy">Apyrase (degrades ATP and GTP)</option>
+        </select>
+        <div class="inj"><label for="injT">Inject at t =</label><input type="number" id="injT" min="0" max="9.5" step="0.5" value="4"><span>min</span></div>
+      </div>
+
+      <div class="group">
+        <div class="btns">
+          <button class="b primary" id="runBtn" type="button">Run</button>
+          <button class="b" id="stepBtn" type="button" title="Pause the clock and watch one codon being read in slow motion">Step codon</button>
+          <button class="b" id="resetBtn" type="button">Reset</button>
+        </div>
+        <p class="hint" id="benchHint">Each run lasts 10 assay minutes (about 30 seconds).</p>
+      </div>
+    </section>
+
+    <!-- CENTER: ribosome -->
+    <section class="panel" aria-labelledby="h-ribo">
+      <div class="ph"><h2 id="h-ribo">Ribosome view</h2><span class="tag" id="clock">t = 0.0 min</span></div>
+      <div class="stage"><canvas id="vis" role="img" aria-label="Animated ribosome translating mRNA"></canvas></div>
+      <p class="caption" id="caption" aria-live="polite"></p>
+      <div class="status"><span class="pill" id="pill">Ready</span><p id="statusText">Set your conditions and press Run.</p></div>
+      <div class="key" aria-label="Key">
+        <span><i style="background:var(--m-trna)"></i>tRNA</span>
+        <span><i style="background:var(--m-aa)"></i>amino acid (charged)</span>
+        <span><i style="background:var(--m-gtp)"></i>GTP</span>
+        <span><i style="background:var(--m-atp)"></i>ATP</span>
+        <span><i style="background:var(--m-ef1)"></i>delivery factor</span>
+        <span><i style="background:var(--m-ef2)"></i>translocation factor</span>
+        <span><i style="background:var(--m-mrna)"></i>mRNA</span>
+      </div>
+    </section>
+
+    <!-- RIGHT: assay data -->
+    <section class="panel data" aria-labelledby="h-data">
+      <div class="ph"><h2 id="h-data">Assay data</h2><span class="tag">readings every 1 min</span></div>
+      <div class="readouts">
+        <div class="ro"><div class="k">Instant rate</div><div class="v" id="roInst">—</div></div>
+        <div class="ro"><div class="k">Average rate</div><div class="v" id="roAvg">—</div></div>
+        <div class="ro"><div class="k">Charged tRNA</div><div class="v" id="roC">—</div></div>
+      </div>
+      <div class="legend" id="legend"></div>
+      <div class="tablewrap"><table id="table"><thead></thead><tbody></tbody></table></div>
+      <div class="row">
+        <button class="b" id="copyBtn" type="button">Copy table</button>
+        <button class="b" id="csvBtn" type="button">Download CSV (all trials)</button>
+        <span class="note" id="copyNote" aria-live="polite"></span>
+      </div>
+      <textarea id="copyFallback" hidden readonly rows="4" aria-label="Table text to copy"></textarea>
+    </section>
+  </main>
+</div>
+
+<script>
+(() => {
+"use strict";
+// ---------------- Science model ----------------
+// State variables: A = [ATP] mM, G = [GTP] mM, c = fraction of tRNA charged,
+// P = full-length protein (µg), F = truncated peptide (µg).
+const K = { kch:14, KA:0.6, KG:0.25, Kc:0.3, kuse:4, aA:0.018, aG:0.018, apy:4, R80:1.0, R70:1.25 };
+const SIM_MIN_PER_SEC = 1/3, RUN_LEN = 10;
+const INH = {
+  none:{name:"None"}, chx:{name:"Cycloheximide"}, puro:{name:"Puromycin"}, cam:{name:"Chloramphenicol"}, apy:{name:"Apyrase"}
+};
+const SYS = {
+  "80S":{lsu:"60S",ssu:"40S",ef1:"eEF1A",ef2:"eEF2",rf:"eRF1",rrna:"28S",R:K.R80,label:"80S"},
+  "70S":{lsu:"50S",ssu:"30S",ef1:"EF-Tu",ef2:"EF-G",rf:"RF1",rrna:"23S",R:K.R70,label:"70S"}
+};
+function inhActive(cfg, t){ return cfg.inh !== "none" && t >= cfg.injT - 1e-9; }
+function terms(s){
+  const fA = s.A/(s.A+K.KA), fG = s.G/(s.G+K.KG);
+  const cT = s.c/(s.c+K.Kc)*(1+K.Kc);
+  return {fA, fG, cT};
+}
+function blocked(cfg, t){
+  if(!inhActive(cfg,t)) return null;
+  if(cfg.inh==="chx" && cfg.sys==="80S") return "chx";
+  if(cfg.inh==="cam" && cfg.sys==="70S") return "cam";
+  return null;
+}
+function simStep(s, cfg, dt){
+  const on = inhActive(cfg, s.t);
+  if(on && cfg.inh==="apy"){ s.A -= K.apy*s.A*dt; s.G -= K.apy*s.G*dt; }
+  const {fA,fG,cT} = terms(s);
+  let v = cT*fG;
+  if(blocked(cfg, s.t)) v = 0;
+  const Jch = K.kch*fA*(1-s.c), Juse = K.kuse*v;
+  s.c = Math.min(1, Math.max(0, s.c + (Jch-Juse)*dt));
+  s.A = Math.max(0, s.A - K.aA*Jch*dt);
+  s.G = Math.max(0, s.G - K.aG*Juse*dt);
+  const R = SYS[cfg.sys].R * (s.act || 1);
+  if(on && cfg.inh==="puro"){ s.F += 0.45*R*v*dt; s.full = 0; }
+  else { s.P += R*v*dt; s.full = R*v; }
+  s.v = v; s.t += dt;
+}
+function newSim(cfg, vary){
+  if(!vary) return {t:0, A:cfg.A, G:cfg.G, c:0.6, P:0, F:0, v:0, full:0, act:1};
+  // Trial-to-trial biological and technical variation:
+  //  - lysate activity differs between extract preparations/aliquots (~7% CV)
+  //  - pipetting error on ATP/GTP additions (~3% CV)
+  //  - the extract's starting fraction of charged tRNA varies slightly
+  return {t:0, A:Math.max(0,cfg.A*gauss(1,0.03)), G:Math.max(0,cfg.G*gauss(1,0.03)),
+    c:clamp(gauss(0.6,0.05),0.4,0.8), P:0, F:0, v:0, full:0, act:clamp(gauss(1,0.07),0.8,1.2)};
+}
+function gauss(mean, sd){ let u=0, v=0; while(!u) u=Math.random(); while(!v) v=Math.random(); return mean + sd*Math.sqrt(-2*Math.log(u))*Math.cos(2*Math.PI*v); }
+function clamp(x,a,b){ return Math.min(b, Math.max(a, x)); }
+
+// ---------------- App state ----------------
+const $ = id => document.getElementById(id);
+const SERIES = ["--s1","--s2","--s3","--s4","--s5","--s6"];
+let cfg = readCfg();
+let sim = newSim(cfg);
+let mode = "ready"; // ready | running | paused | done
+let trials = [];    // {id,n,slot,cfg,hyp,pts:[],rows:[],done}
+let current = null, selectedId = null, trialCount = 0;
+let banner = null;  // {text, until}
+
+function readCfg(){
+  return { sys: $("sys80").getAttribute("aria-pressed")==="true" ? "80S" : "70S",
+    A: +$("atp").value, G: +$("gtp").value, inh: $("inh").value,
+    injT: Math.min(9.5, Math.max(0, +$("injT").value || 0)) };
+}
+function cfgLabel(c){
+  let s = `${c.sys} · ATP ${c.A.toFixed(1)} · GTP ${c.G.toFixed(1)}`;
+  if(c.inh!=="none") s += ` · ${INH[c.inh].name} @ ${c.injT} min`;
+  return s;
+}
+
+// ---------------- Controls ----------------
+function setSys(s){ $("sys80").setAttribute("aria-pressed", s==="80S"); $("sys70").setAttribute("aria-pressed", s==="70S"); onCfgChange(); }
+$("sys80").onclick = () => setSys("80S");
+$("sys70").onclick = () => setSys("70S");
+["atp","gtp","inh","injT"].forEach(id => $(id).addEventListener("input", onCfgChange));
+function onCfgChange(){
+  $("atpOut").textContent = (+$("atp").value).toFixed(1)+" mM";
+  $("gtpOut").textContent = (+$("gtp").value).toFixed(1)+" mM";
+  $("injT").disabled = $("inh").value==="none" || locked();
+  if(mode==="done") toReady();
+  if(mode==="ready"){ cfg = readCfg(); sim = newSim(cfg); vis.reset(); }
+  refreshUI();
+}
+function locked(){ return mode==="running" || mode==="paused"; }
+function toReady(){ mode="ready"; current=null; cfg=readCfg(); sim=newSim(cfg); vis.reset(); banner=null; }
+
+$("runBtn").onclick = () => {
+  if(mode==="running"){ mode="paused"; }
+  else if(mode==="paused"){ vis.stepping=false; mode="running"; }
+  else {
+    if(mode==="done") toReady();
+    startTrial(); mode="running"; vis.stepping=false;
+  }
+  refreshUI();
+};
+$("resetBtn").onclick = () => {
+  if(current && !current.done){ trials = trials.filter(t => t!==current); if(selectedId===current.id) selectedId = trials.length? trials[trials.length-1].id : null; }
+  toReady(); refreshUI(); renderLegend(); renderTable();
+};
+$("stepBtn").onclick = () => {
+  if(mode==="running") mode="paused";
+  vis.beginStep(); refreshUI();
+};
+
+function startTrial(){
+  cfg = readCfg(); sim = newSim(cfg, true); vis.reset();
+  if(trials.length >= 6){ const old = trials.shift(); if(selectedId===old.id) selectedId=null; }
+  const used = new Set(trials.map(t=>t.slot));
+  let slot = 0; while(used.has(slot)) slot++;
+  trialCount++;
+  current = { id: "t"+Date.now(), n: trialCount, slot, cfg: {...cfg}, pts: [], rows: [], done:false, injected:false };
+  trials.push(current); selectedId = current.id;
+  recordPoint(true);
+  renderLegend(); renderTable();
+}
+// Each reading is a separate assay measurement (e.g. TCA-precipitated protein), so it carries
+// a small instrument/sampling error: ~0.02 µg background plus ~1% of the signal.
+function measure(r){
+  if(r.t < 1e-6) return r;
+  const n = (v, abs, rel) => Math.max(0, v + gauss(0, abs + rel*v));
+  return {t:r.t, P:n(r.P,0.02,0.01), F:r.F>0 ? n(r.F,0.03,0.02) : 0, c:clamp(r.c+gauss(0,0.015),0,1), A:n(r.A,0.01,0.01), G:n(r.G,0.01,0.01)};
+}
+function snapshot(){ return {t:sim.t, P:sim.P, F:sim.F, c:sim.c, A:sim.A, G:sim.G}; }
+function recordPoint(force){
+  const last = current.pts[current.pts.length-1];
+  if(force || !last || sim.t - last.t >= 0.1 - 1e-6) current.pts.push(snapshot());
+  const nextRow = current.rows.length;
+  if(sim.t >= nextRow - 1e-6 && nextRow <= RUN_LEN){ const s = measure(snapshot()); s.t = nextRow; current.rows.push(s); renderTable(); }
+}
+
+// ---------------- Main loop ----------------
+let lastTs = performance.now();
+function frame(ts){
+  const dtReal = Math.min(0.25, (ts-lastTs)/1000); lastTs = ts;
+  if(mode==="running") advanceSim(dtReal*SIM_MIN_PER_SEC);
+  const n = Math.ceil(dtReal/0.03);
+  for(let i=0;i<n;i++) vis.update(dtReal/n);
+  vis.draw();
+  updateLive();
+  requestAnimationFrame(frame);
+}
+function advanceSim(minutes){
+  {
+    let remaining = minutes;
+    while(remaining > 1e-9 && sim.t < RUN_LEN - 1e-9){
+      const h = Math.min(0.005, remaining, RUN_LEN - sim.t);
+      const wasOn = inhActive(cfg, sim.t);
+      simStep(sim, cfg, h); remaining -= h;
+      if(!current.injected && inhActive(cfg, sim.t)){ current.injected = true; onInject(wasOn); }
+      recordPoint(false);
+    }
+    if(!current.injected && inhActive(cfg, sim.t)){ current.injected = true; onInject(true); }
+    if(sim.t >= RUN_LEN - 1e-9){ sim.t = RUN_LEN; recordPoint(true); current.done = true; mode = "done"; renderLegend(); refreshUI(); }
+  }
+}
+function onInject(){
+  const t = cfg.injT;
+  banner = { text: `${INH[cfg.inh].name} injected at t = ${t.toFixed(1)} min`, until: performance.now()+2600 };
+  vis.spawnInhibitor();
+}
+
+// ---------------- Status / explanation ----------------
+function diagnose(){
+  const S = SYS[cfg.sys];
+  const on = inhActive(cfg, sim.t);
+  const {fG,cT} = terms(sim);
+  if(mode==="ready" && !vis.stepping) return ["Ready","", "Set your conditions and press Run. Use Step codon to watch one elongation cycle in slow motion."];
+  if(on){
+    if(cfg.inh==="chx" && cfg.sys==="80S") return ["Blocked","crit",`Translocation blocked. Cycloheximide is bound in the E-site of the ${S.lsu} subunit, so ${S.ef2} cannot move the ribosome. Ribosomes are frozen on the mRNA and charged tRNAs pile up in the pool.`];
+    if(cfg.inh==="cam" && cfg.sys==="70S") return ["Blocked","crit",`Peptide bond formation blocked. Chloramphenicol binds the peptidyl transferase center of the 50S subunit, so no new amino acids are added. The chain stops growing.`];
+    if(cfg.inh==="chx") return ["No effect","info",`Cycloheximide is present, but 70S ribosomes lack its binding site on the large subunit. Elongation continues normally.`];
+    if(cfg.inh==="cam") return ["No effect","info",`Chloramphenicol is present, but it does not bind the ${S.lsu} subunit of 80S ribosomes. Elongation continues normally.`];
+    if(cfg.inh==="puro") return ["Truncating","warn",`Puromycin mimics the end of tyrosyl-tRNA. It enters the A-site, the ribosome joins the growing chain to it, and the short chain is released. Peptide bonds still form, but almost no full-length protein is finished.`];
+  }
+  if(fG < 0.06) return ["Stalled","crit",`No GTP. ${S.ef1} cannot deliver charged tRNAs and ${S.ef2} cannot translocate. Charged tRNAs accumulate in the pool (${Math.round(sim.c*100)}% charged) while the ribosome sits still.`];
+  if(cT < 0.08) return ["Stalled","crit",`Almost no charged tRNA (${Math.round(sim.c*100)}%). Without ATP, aminoacyl-tRNA synthetases cannot attach amino acids to tRNAs, so the A-site sits empty.`];
+  const apy = on && cfg.inh==="apy" ? " Apyrase is hydrolyzing the remaining ATP and GTP." : "";
+  if(cT < fG*0.85) return ["Slowed","warn",`ATP-limited: charged tRNA is scarce (${Math.round(sim.c*100)}% charged), so the A-site waits for each delivery.${apy}`];
+  if(fG < 0.85) return ["Slowed","warn",`GTP-limited: tRNAs are charged (${Math.round(sim.c*100)}%) but delivery and translocation are slow for lack of GTP, so the ribosome pauses with tRNA in the A-site.${apy}`];
+  if(apy) return ["Slowed","warn", apy.trim()];
+  return ["Elongating","good",`Elongating normally. ATP keeps the tRNA pool charged and GTP drives delivery and translocation.`];
+}
+
+function updateLive(){
+  $("clock").textContent = `t = ${sim.t.toFixed(1)} min`;
+  const [p, cls, txt] = diagnose();
+  const pill = $("pill"); if(pill.textContent!==p) pill.textContent = p; pill.className = "pill "+cls;
+  if($("statusText").textContent!==txt) $("statusText").textContent = txt;
+  const live = mode!=="ready";
+  $("roInst").innerHTML = live ? `${sim.full.toFixed(2)}<small>µg/min</small>` : "—";
+  $("roAvg").innerHTML = live && sim.t>0.05 ? `${(sim.P/sim.t).toFixed(2)}<small>µg/min</small>` : "—";
+  $("roC").innerHTML = `${Math.round(sim.c*100)}<small>%</small>`;
+  const cap = vis.caption(); if($("caption").textContent!==cap) $("caption").textContent = cap;
+}
+
+function refreshUI(){
+  const L = locked();
+  ["sys80","sys70","atp","gtp","inh"].forEach(id => $(id).disabled = L);
+  $("injT").disabled = L || $("inh").value==="none";
+  $("runBtn").textContent = mode==="running" ? "Pause" : mode==="paused" ? "Resume" : mode==="done" ? "Run again" : "Run";
+  $("stepBtn").disabled = vis.stepping;
+  $("trialTag").textContent = current && !current.done ? `Trial ${current.n}` : `Trial ${trialCount+1}`;
+  $("benchHint").textContent = mode==="paused" ? "Paused. The assay clock stops while you step." :
+    mode==="done" ? "Run complete. Change a setting or press Run again for a new trial." :
+    mode==="running" ? "Settings are locked during a run. Reset discards an unfinished trial." :
+    "Each run lasts 10 assay minutes (about 30 seconds).";
+}
+
+// ---------------- Ribosome visualizer ----------------
+const CODONS = [["AUG","M","Met"],["GCU","A","Ala"],["AAA","K","Lys"],["GAA","E","Glu"],["CUG","L","Leu"],["UUC","F","Phe"],["GGC","G","Gly"],["ACC","T","Thr"],["UAU","Y","Tyr"],["GAU","D","Asp"],["CGU","R","Arg"],["AUC","I","Ile"],["CAG","Q","Gln"],["UGG","W","Trp"],["AGC","S","Ser"],["CCA","P","Pro"],["GUU","V","Val"],["AAC","N","Asn"],["CAC","H","His"],["UUA","L","Leu"],["GGA","G","Gly"],["GAG","E","Glu"],["AAG","K","Lys"],["UGC","C","Cys"],["UAA","*","Stop"]];
+const UTR5 = "GGAAUCGCCACC", UTR3 = "GCUAGCUCAAUAAAGCAAAAAAAAAAAA";
+const NT = UTR5 + CODONS.map(c=>c[0]).join("") + UTR3;
+const PAIR = {A:"U",U:"A",G:"C",C:"G"};
+const W = 640, H = 470, NTW = 16, CW = 48;
+const PX = 320, EX = PX-CW, AX = PX+CW, MRNA_Y = 300, TRNA_TOP = 196;
+const DUR = { deliver:.45, hydrolyze:.22, peptide:.28, translocate:.5, release:.7, puroRelease:.7, init:.55 };
+
+const canvas = $("vis"), ctx = canvas.getContext("2d");
+let C = {};
+function readColors(){
+  const cs = getComputedStyle(document.documentElement);
+  ["--bg","--surface","--surface-2","--ink","--muted","--line","--accent","--crit","--m-mrna","--m-trna","--m-aa","--m-lsu","--m-ssu","--m-ef1","--m-ef2","--m-gtp","--m-atp","--m-lock","--m-puro","--m-rf","--m-apy",...SERIES]
+    .forEach(k => C[k.slice(2)] = cs.getPropertyValue(k).trim());
+}
+readColors();
+matchMedia("(prefers-color-scheme: dark)").addEventListener("change", readColors);
+new MutationObserver(readColors).observe(document.documentElement, {attributes:true, attributeFilter:["data-theme","class"]});
+
+function fitCanvas(cv, lw, lh){
+  const dpr = window.devicePixelRatio || 1, w = cv.clientWidth || lw;
+  cv.width = Math.round(w*dpr); cv.height = Math.round(w*lh/lw*dpr);
+  return (w/lw)*dpr;
+}
+let visScale = 1;
+function resize(){ visScale = fitCanvas(canvas, W, H); }
+
+const rnd = (a,b) => a + Math.random()*(b-a);
+const ease = p => p<0.5 ? 2*p*p : 1-Math.pow(-2*p+2,2)/2;
+const lerp = (a,b,p) => a + (b-a)*p;
+
+const vis = {
+  reset(){
+    this.pIdx = 0; this.phase = "deliver"; this.p = 0; this.chain = ["M"]; this.aType = null; this.eOcc = false;
+    this.stepping = false; this.stepStallT = 0; this.stepStartIdx = 0; this.stepMsg = "";
+    this.frags = []; this.inhMols = []; this.chooseA();
+    this.fullCount = 0; this.truncCount = 0; this.time = 0;
+    if(!this.pool) this.makePool();
+  },
+  makePool(){
+    this.pool = [];
+    for(let i=0;i<14;i++) this.pool.push({x: 30 + i*44 + rnd(-4,4), y: 406 + rnd(-3,3), ph: rnd(0,6.28), rank: Math.random(), aa: CODONS[1+Math.floor(Math.random()*23)][1]});
+    const ranks = this.pool.map(p=>p.rank).sort((a,b)=>a-b);
+    this.pool.forEach(p => p.order = ranks.indexOf(p.rank));
+    this.dots = []; for(let i=0;i<20;i++) this.dots.push({x:rnd(20,620), y:rnd(398,462), ph:rnd(0,6.28), k:i});
+  },
+  aCodon(){ return CODONS[Math.min(this.pIdx+1, CODONS.length-1)]; },
+  chooseA(){
+    const cod = this.aCodon();
+    if(cod[1]==="*") this.aType = "rf";
+    else if(inhActive(cfg, sim.t) && cfg.inh==="puro" && this.chain.length>=3 && Math.random()<0.6) this.aType = "puro";
+    else this.aType = "trna";
+  },
+  speed(){
+    const b = blocked(cfg, sim.t);
+    // Cycloheximide halts translocation; chloramphenicol halts peptide bond formation.
+    if(b==="chx" && this.phase==="translocate") return 0;
+    if(b==="cam" && this.phase==="peptide") return 0;
+    const {fG, cT} = terms(sim);
+    switch(this.phase){
+      case "deliver": return this.aType==="trna" ? Math.min(cT, Math.sqrt(fG)) : 1;
+      case "translocate": return this.p < 0.35 ? fG : Math.max(fG, 0.0) ;
+      default: return 1;
+    }
+  },
+  beginStep(){
+    this.stepping = true; this.stepStallT = 0; this.stepMsg = "";
+    this.stepStart = {pIdx:this.pIdx, phase:this.phase, chainLen:this.chain.length, cycles:0};
+  },
+  endStep(msg){ this.stepping = false; this.stepMsg = msg || ""; refreshUI(); },
+  advancePhase(){
+    const S = this.phase;
+    if(S==="deliver"){
+      this.eOcc = false;
+      if(this.aType==="trna") this.phase="hydrolyze";
+      else if(this.aType==="puro") this.phase="peptide";
+      else this.phase="release";
+    } else if(S==="hydrolyze") this.phase="peptide";
+    else if(S==="peptide"){
+      if(this.aType==="puro"){ this.phase="puroRelease"; }
+      else { this.chain.push(this.aCodon()[1]); this.phase="translocate"; }
+    } else if(S==="translocate"){
+      this.pIdx++; this.eOcc = true; this.phase="deliver"; this.chooseA(); this.cycleDone();
+    } else if(S==="puroRelease"){
+      this.frags.push({x:AX, y:TRNA_TOP-10, beads:this.chain.slice(), vy:-28, vx:30, a:1, kind:"trunc"});
+      this.truncCount++; this.phase="init";
+    } else if(S==="release"){
+      this.frags.push({x:PX+10, y:130, beads:this.chain.slice(), vy:-24, vx:-24, a:1, kind:"full"});
+      this.fullCount++; this.phase="init";
+    } else if(S==="init"){
+      this.pIdx=0; this.chain=["M"]; this.eOcc=false; this.phase="deliver"; this.chooseA(); this.cycleDone();
+    }
+    this.p = 0;
+  },
+  cycleDone(){ if(this.stepping) this.endStep(); },
+  update(dt){
+    this.time += dt;
+    const animate = mode==="running" || this.stepping;
+    if(animate){
+      let sp = this.speed();
+      const slow = this.stepping ? 5 : 1;
+      if(this.stepping && sp < 0.03){ this.stepStallT += dt; if(this.stepStallT > 2.2) this.endStep("This step cannot finish under the current conditions — see the status below."); }
+      else this.stepStallT = 0;
+      if(this.phase==="init") {
+        // a new ribosome starts at AUG; shift mRNA back quickly
+      }
+      this.p += dt/(DUR[this.phase]*slow) * sp;
+      let guard = 0;
+      while(this.p >= 1 && guard++ < 4){ const extra = this.p-1; this.advancePhase(); this.p = Math.min(extra, 0.99); if(!this.stepping && mode!=="running") break; }
+    }
+    if(mode==="running" || this.stepping || mode==="ready" || mode==="done"){
+      this.frags.forEach(f => { f.x += f.vx*dt; f.y += f.vy*dt; f.a -= dt*0.45; });
+      this.frags = this.frags.filter(f => f.a > 0);
+      this.inhMols.forEach(m => { m.ph += dt; if(m.target){ m.x = lerp(m.x, m.target[0], Math.min(1, dt*2)); m.y = lerp(m.y, m.target[1], Math.min(1, dt*2)); } });
+    }
+  },
+  spawnInhibitor(){
+    this.inhMols = [];
+    const b = blocked(cfg, sim.t);
+    for(let i=0;i<6;i++) this.inhMols.push({x: rnd(30,610), y: rnd(400,458), ph: rnd(0,6), target: null});
+    if(b==="chx") this.inhMols[0].target = [EX, 168];
+    if(b==="cam") this.inhMols[0].target = [PX+CW/2, 182];
+  },
+  caption(){
+    if(this.stepMsg) return this.stepMsg;
+    if(mode==="ready" && !this.stepping) return "";
+    const S = SYS[cfg.sys], cod = this.aCodon();
+    const prefix = this.stepping ? "Step-by-step · " : "";
+    const b = blocked(cfg, sim.t);
+    if(b==="chx" && this.phase==="translocate") return "Ribosome frozen: it cannot translocate, so the A-site tRNA stays put.";
+    if(b==="cam" && this.phase==="peptide") return "Ribosome frozen: the chain cannot be joined to the A-site amino acid.";
+    switch(this.phase){
+      case "deliver":
+        if(this.aType==="rf") return prefix+`Stop codon ${cod[0]} reaches the A-site. Release factor ${S.rf} binds (no tRNA matches a stop codon).`;
+        if(this.aType==="puro") return prefix+"Puromycin, a tyrosyl-tRNA look-alike, diffuses into the empty A-site.";
+        return prefix+`Delivery: ${S.ef1}·GTP brings ${cod[2]}-tRNA to the A-site, matching codon ${cod[0]}.`;
+      case "hydrolyze": return prefix+`GTP → GDP + Pi. ${S.ef1} lets go and leaves; the ${cod[2]}-tRNA settles into the A-site.`;
+      case "peptide": return this.aType==="puro" ? prefix+"Peptide bond: the chain is transferred onto puromycin." : prefix+`Peptide bond: the chain moves from the P-site tRNA onto ${cod[2]} (catalyzed by ${S.rrna} rRNA of the ${S.lsu} subunit).`;
+      case "translocate": return prefix+`Translocation: ${S.ef2}·GTP moves the ribosome one codon toward 3′. A → P, P → E.`;
+      case "puroRelease": return prefix+`A truncated chain of ${this.chain.length} amino acids falls off with puromycin attached. It is not functional protein.`;
+      case "release": return prefix+`Full-length polypeptide (${this.chain.length} aa) is released from the P-site tRNA.`;
+      case "init": return prefix+"A new ribosome assembles at the AUG start codon with initiator Met-tRNA in the P-site.";
+    }
+    return "";
+  },
+
+  // ----- drawing -----
+  draw(){
+    const g = ctx; g.setTransform(visScale,0,0,visScale,0,0);
+    g.clearRect(0,0,W,H);
+    g.fillStyle = C["surface-2"]; g.fillRect(0,0,W,H);
+    const S = SYS[cfg.sys];
+    const ph = this.phase, p = this.p, ep = ease(p);
+    const shift = ph==="translocate" ? (p<0.35 ? 0 : ease((p-0.35)/0.65))*CW : 0;
+    const initFade = ph==="init" ? ep : 1;
+
+    // cytosol band
+    g.fillStyle = C["bg"]; g.globalAlpha = .55; g.fillRect(0,374,W,H-374); g.globalAlpha = 1;
+    this.text(`Cytosol: tRNA pool · ${Math.round(sim.c*100)}% charged`, 12, 388, 11, C.muted, "left", 600);
+
+    // energy gauges
+    this.gauge(12, 14, "ATP", sim.A, C["m-atp"]);
+    this.gauge(12, 40, "GTP", sim.G, C["m-gtp"]);
+    this.text(`${S.label} ribosome · ${cfg.sys==="80S"?"rabbit reticulocyte lysate":"E. coli extract"}`, W-12, 22, 11, C.muted, "right", 600);
+    if(mode!=="ready") this.text(`full-length: ${this.fullCount}   truncated: ${this.truncCount}`, W-12, 40, 11, C.muted, "right");
+
+    // free ATP / GTP molecules in pool
+    const nA = Math.round(Math.min(5,sim.A)/5*10), nG = Math.round(Math.min(5,sim.G)/5*10);
+    this.dots.forEach((d,i) => {
+      const isA = i<10; if((isA && i>=nA) || (!isA && i-10>=nG)) return;
+      const y = d.y + Math.sin(this.time*1.3+d.ph)*3, x = d.x + Math.cos(this.time*.9+d.ph)*4;
+      g.beginPath(); g.arc(x,y,3.4,0,7); g.fillStyle = isA ? C["m-atp"] : C["m-gtp"]; g.fill();
+    });
+
+    // pool tRNAs
+    const nCharged = Math.round(sim.c*this.pool.length);
+    this.pool.forEach(t => {
+      const y = t.y + Math.sin(this.time*1.1 + t.ph)*3;
+      this.trna(t.x, y, 0.42, t.order < nCharged ? t.aa : null, null, 1);
+    });
+
+    // inhibitor molecules
+    this.inhMols.forEach(m => this.inhMol(m.x + (m.target?0:Math.sin(m.ph)*5), m.y + (m.target?0:Math.cos(m.ph*1.2)*4)));
+    if(cfg.inh==="apy" && inhActive(cfg, sim.t) && mode!=="ready") this.text("Apyrase: ATP → AMP, GTP → GMP", W-12, 388, 11, C["m-apy"], "right", 600);
+
+    // mRNA (shifted so that P codon is under PX)
+    const pStart = UTR5.length + 3*this.pIdx; // nt index of first base of P codon
+    const offset = (ph==="init") ? 0 : shift;
+    g.strokeStyle = C["m-mrna"]; g.lineWidth = 3; g.beginPath(); g.moveTo(0, MRNA_Y+9); g.lineTo(W, MRNA_Y+9); g.stroke();
+    g.font = `600 11px ${getFontFam()}`; g.textAlign="center"; g.textBaseline="middle";
+    for(let n=0;n<NT.length;n++){
+      const x = PX - NTW + (n - pStart)*NTW - offset;
+      if(x < -10 || x > W+10) continue;
+      const ci = n - UTR5.length; const coding = ci>=0 && ci < CODONS.length*3;
+      g.fillStyle = C["m-mrna"]; g.globalAlpha = coding ? 1 : .55;
+      g.fillRect(x-1, MRNA_Y+3, 2, 6);
+      g.fillText(NT[n], x, MRNA_Y+19);
+      g.globalAlpha = 1;
+      if(coding && ci%3===0 && x>0){ g.strokeStyle = C.line; g.lineWidth = 1; g.beginPath(); g.moveTo(x-NTW/2, MRNA_Y+12); g.lineTo(x-NTW/2, MRNA_Y+26); g.stroke(); }
+    }
+    this.text("5′", 8, MRNA_Y+19, 11, C["m-mrna"], "left", 600);
+    this.text("3′", W-8, MRNA_Y+19, 11, C["m-mrna"], "right", 600);
+
+    // small subunit
+    g.globalAlpha = .9; g.fillStyle = C["m-ssu"]; this.rr(PX-128, MRNA_Y+28, 256, 38, 19); g.fill(); g.globalAlpha = 1;
+    this.text(`${S.ssu} subunit`, PX, MRNA_Y+47, 12, "#fff", "center", 600);
+
+    // large subunit (translucent so tRNAs show)
+    g.globalAlpha = .26; g.fillStyle = C["m-lsu"]; this.rr(PX-132, 118, 264, 182, 40); g.fill(); g.globalAlpha = 1;
+    g.strokeStyle = C["m-lsu"]; g.lineWidth = 2; this.rr(PX-132, 118, 264, 182, 40); g.stroke();
+    this.text(`${S.lsu} subunit`, PX-140, 140, 12, C["m-lsu"], "right", 600);
+    // exit tunnel
+    g.strokeStyle = C["m-lsu"]; g.globalAlpha = .45; g.lineWidth = 16; g.lineCap = "round";
+    g.beginPath(); g.moveTo(PX+20, 186); g.quadraticCurveTo(PX+30, 150, PX+16, 118); g.stroke(); g.globalAlpha = 1; g.lineCap = "butt";
+    // site labels
+    [["E",EX],["P",PX],["A",AX]].forEach(([l,x]) => {
+      g.setLineDash([3,3]); g.strokeStyle = C["m-lsu"]; g.lineWidth = 1; g.strokeRect(x-22, 150, 44, 146); g.setLineDash([]);
+      this.text(l, x, 160, 12, C["m-lsu"], "center", 700);
+    });
+
+    // ---- tRNAs in sites ----
+    const cod = this.aCodon(), pCod = CODONS[this.pIdx];
+    // E-site tRNA (deacylated) leaving during delivery
+    if(this.eOcc && ph==="deliver"){
+      const leave = this.stepping || mode==="running" ? ep : 0;
+      this.trna(EX - leave*60, TRNA_TOP - leave*40, 1, null, CODONS[this.pIdx-1]?.[0], 1-leave*0.9);
+    }
+    // P-site tRNA
+    let pX = PX - (ph==="translocate"?shift:0);
+    const peptOnA = ph==="translocate" || (ph==="peptide" && p>0.5) || ph==="puroRelease";
+    if(ph==="init"){
+      this.trna(PX, TRNA_TOP, 1, "M", "AUG", initFade, true);
+    } else if(ph==="release" || ph==="puroRelease"){
+      this.trna(PX, TRNA_TOP, 1, null, pCod[0], 1);
+    } else {
+      this.trna(pX, TRNA_TOP, 1, null, pCod[0], 1, this.pIdx===0);
+    }
+    // A-site occupant
+    let aX = AX - (ph==="translocate"?shift:0);
+    if(ph==="deliver" && this.aType==="trna"){
+      const sx = 548, sy = 78;
+      const x = lerp(sx, AX, ep), y = lerp(sy, TRNA_TOP, ep);
+      this.trna(x, y, 1, cod[1], cod[0], 1);
+      this.factor(x+30, y+40, C["m-ef1"], S.ef1, "GTP", 1);
+    } else if(ph==="deliver" && this.aType==="puro"){
+      this.puro(lerp(560,AX,ep), lerp(110,TRNA_TOP+4,ep), 1);
+    } else if(ph==="deliver" && this.aType==="rf"){
+      this.rf(lerp(560,AX,ep), lerp(78,TRNA_TOP,ep), 1);
+    } else if(ph==="hydrolyze"){
+      this.trna(AX, TRNA_TOP, 1, cod[1], cod[0], 1);
+      this.factor(AX+30 + ep*120, TRNA_TOP+40 - ep*60, C["m-ef1"], S.ef1, p<0.35?"GTP":"GDP", 1-ep*0.6);
+    } else if(ph==="peptide" || ph==="translocate"){
+      if(this.aType==="puro") this.puro(AX, TRNA_TOP+4, 1);
+      else this.trna(aX, TRNA_TOP, 1, null, cod[0], 1);
+    } else if(ph==="puroRelease"){
+      // puromycin leaves with chain (drawn with chain)
+    } else if(ph==="release"){
+      this.rf(AX, TRNA_TOP, 1-ep*0.8);
+    }
+    // translocation factor
+    if(ph==="translocate"){
+      const {fG} = terms(sim);
+      const arrive = Math.min(1, p/0.35);
+      const hasGTP = fG > 0.06 || p>0.35;
+      const label = p<0.35 ? (hasGTP?"GTP":"none") : (p<0.8?"GTP":"GDP");
+      this.factor(lerp(560, AX+34, ease(arrive)), lerp(110, TRNA_TOP+24, ease(arrive)), C["m-ef2"], S.ef2, label, p>0.85 ? 1-(p-0.85)/0.15*0.7 : 1);
+    }
+
+    // ---- polypeptide chain ----
+    if(ph!=="init"){
+      let ax, ay;
+      if(ph==="puroRelease"){ ax = AX + ep*40; ay = TRNA_TOP-10 - ep*50; }
+      else if(ph==="release"){ ax = PX + ep*10; ay = TRNA_TOP - 10 - ep*60; }
+      else if(peptOnA){ ax = aX; ay = TRNA_TOP-10; }
+      else if(ph==="peptide"){ ax = lerp(PX, AX, ease(Math.min(1,p*2))*0.5); ay = TRNA_TOP-10; }
+      else { ax = pX; ay = TRNA_TOP-10; }
+      const beads = this.chain.slice();
+      if(ph==="peptide" && p>0.5 && this.aType==="trna") beads.push(cod[1]);
+      this.chainDraw(beads, ax, ay, ph==="release"||ph==="puroRelease" ? 1-ep*0.5 : 1);
+      if(ph==="puroRelease") this.puro(ax+6, ay+18, 1-ep*0.5);
+    }
+    // fragments floating away
+    this.frags.forEach(f => {
+      this.chainDraw(f.beads, f.x, f.y, Math.max(0,f.a), true);
+      this.text(f.kind==="full" ? "full-length protein" : "truncated peptide", f.x, f.y+20, 11, f.kind==="full"?C["m-aa"]:C["m-puro"], "center", 600, Math.max(0,f.a));
+    });
+
+    // ---- locks ----
+    const b = blocked(cfg, sim.t);
+    if(b==="chx"){ this.lock(EX, 168, "Cycloheximide"); }
+    if(b==="cam"){ this.lock(PX+CW/2, 178, "Chloramphenicol"); }
+
+    // GTP shortage marker
+    const {fG,cT} = terms(sim);
+    if(mode!=="ready" && !b && fG<0.06){ this.text("no GTP", AX+60, TRNA_TOP+70, 12, C.crit, "center", 700); }
+    if(mode!=="ready" && !b && cT<0.08 && fG>=0.06 && ph==="deliver"){ this.text("A-site empty: waiting for charged tRNA", AX+36, 106, 12, C.crit, "center", 700); }
+
+    // banner
+    if(banner && performance.now() < banner.until){
+      g.fillStyle = C.crit; g.globalAlpha = .92; this.rr(W/2-150, 64, 300, 26, 13); g.fill(); g.globalAlpha = 1;
+      this.text(banner.text, W/2, 77, 12, "#fff", "center", 600);
+    }
+    if(mode==="paused" && !this.stepping){ this.text("PAUSED", W/2, 104, 12, C.muted, "center", 700); }
+  },
+  text(s,x,y,size,color,align="left",weight=500,alpha=1){
+    const g=ctx; g.globalAlpha=alpha; g.font=`${weight} ${size}px ${getFontFam()}`; g.fillStyle=color; g.textAlign=align; g.textBaseline="middle"; g.fillText(s,x,y); g.globalAlpha=1;
+  },
+  rr(x,y,w,h,r){ const g=ctx; g.beginPath(); g.moveTo(x+r,y); g.arcTo(x+w,y,x+w,y+h,r); g.arcTo(x+w,y+h,x,y+h,r); g.arcTo(x,y+h,x,y,r); g.arcTo(x,y,x+w,y,r); g.closePath(); },
+  gauge(x,y,label,val,color){
+    const g=ctx; this.text(label, x, y+7, 11, C.ink, "left", 700);
+    g.fillStyle = C.line; this.rr(x+32, y+2, 110, 10, 5); g.fill();
+    g.fillStyle = color; const w = Math.max(0, Math.min(1, val/5))*110; if(w>1){ this.rr(x+32, y+2, Math.max(w,6), 10, 5); g.fill(); }
+    this.text(`${val.toFixed(2)} mM`, x+150, y+7, 11, val<0.15?C.crit:C.muted, "left", 600);
+  },
+  // tRNA drawn as an inverted L / cloverleaf silhouette. (x,y) = acceptor tip; anticodon sits on mRNA.
+  trna(x, y, s, aa, codon, alpha, initiator){
+    const g=ctx; g.save(); g.globalAlpha = Math.max(0,alpha); g.translate(x,y); g.scale(s,s);
+    const h = MRNA_Y - TRNA_TOP; // 104
+    g.fillStyle = C["m-trna"]; g.strokeStyle = C["m-trna"];
+    // acceptor stem
+    g.lineWidth = 5; g.lineCap="round"; g.beginPath(); g.moveTo(0,0); g.lineTo(0,24); g.stroke();
+    // body (cloverleaf)
+    g.globalAlpha *= .9;
+    this.rr(-17, 22, 34, 42, 12); g.fill();
+    g.beginPath(); g.arc(-17, 42, 9, 0, 7); g.fill(); g.beginPath(); g.arc(17, 42, 9, 0, 7); g.fill();
+    // anticodon stem
+    g.fillRect(-6, 60, 12, h-76);
+    // anticodon loop
+    this.rr(-22, h-20, 44, 16, 6); g.fill();
+    g.globalAlpha = Math.max(0,alpha);
+    if(codon && s>0.9){
+      g.font = `700 10px ${getFontFam()}`; g.fillStyle = "#fff"; g.textAlign="center"; g.textBaseline="middle";
+      for(let i=0;i<3;i++) g.fillText(PAIR[codon[i]], (i-1)*NTW*0.95, h-12);
+    }
+    if(initiator && s>0.9){ g.font = `600 9px ${getFontFam()}`; g.fillStyle="#fff"; g.fillText("i", 0, 43); }
+    if(aa){
+      g.beginPath(); g.arc(0, -6, 8, 0, 7); g.fillStyle = C["m-aa"]; g.fill();
+      if(s>0.9){ g.font = `700 10px ${getFontFam()}`; g.fillStyle="#fff"; g.textAlign="center"; g.textBaseline="middle"; g.fillText(aa, 0, -6); }
+    }
+    g.restore();
+  },
+  factor(x,y,color,label,nuc,alpha){
+    const g=ctx; g.save(); g.globalAlpha=Math.max(0,alpha);
+    g.fillStyle=color; this.rr(x-18,y-14,40,30,12); g.fill();
+    g.font=`600 9px ${getFontFam()}`; g.fillStyle="#fff"; g.textAlign="center"; g.textBaseline="middle"; g.fillText(label, x+2, y+1);
+    // nucleotide slot
+    const nx = x+24, ny = y-14;
+    if(nuc==="GTP"){
+      const glow = 0.5+0.5*Math.sin(performance.now()/180);
+      g.shadowColor = C["m-gtp"]; g.shadowBlur = 6+8*glow;
+      g.beginPath(); g.arc(nx,ny,9,0,7); g.fillStyle=C["m-gtp"]; g.fill(); g.shadowBlur=0;
+      g.font=`700 7.5px ${getFontFam()}`; g.fillStyle="#3a2a00"; g.fillText("GTP",nx,ny);
+    } else if(nuc==="GDP"){
+      g.beginPath(); g.arc(nx,ny,9,0,7); g.fillStyle=C.muted; g.fill();
+      g.font=`700 7.5px ${getFontFam()}`; g.fillStyle="#fff"; g.fillText("GDP",nx,ny);
+    } else {
+      g.setLineDash([3,2]); g.strokeStyle=C.crit; g.lineWidth=1.5; g.beginPath(); g.arc(nx,ny,9,0,7); g.stroke(); g.setLineDash([]);
+      g.font=`700 8px ${getFontFam()}`; g.fillStyle=C.crit; g.fillText("?",nx,ny);
+    }
+    g.restore();
+  },
+  puro(x,y,alpha){
+    const g=ctx; g.save(); g.globalAlpha=Math.max(0,alpha); g.fillStyle=C["m-puro"];
+    // nucleoside-like head + aminoacyl group
+    g.beginPath(); g.moveTo(x, y-6); for(let i=0;i<6;i++){ const a=i/6*Math.PI*2-Math.PI/2; g.lineTo(x+Math.cos(a)*11, y+14+Math.sin(a)*11); } g.closePath(); g.fill();
+    g.beginPath(); g.arc(x, y-8, 7, 0, 7); g.fill();
+    g.font=`700 8px ${getFontFam()}`; g.fillStyle="#fff"; g.textAlign="center"; g.textBaseline="middle"; g.fillText("Pur", x, y+14);
+    g.restore();
+  },
+  rf(x,y,alpha){
+    const g=ctx; g.save(); g.globalAlpha=Math.max(0,alpha); g.fillStyle=C["m-rf"];
+    this.rr(x-16, y+10, 32, MRNA_Y-y-14, 10); g.fill();
+    g.font=`700 9px ${getFontFam()}`; g.fillStyle="#fff"; g.textAlign="center"; g.textBaseline="middle"; g.fillText(SYS[cfg.sys].rf, x, y+46);
+    g.restore();
+  },
+  inhMol(x,y){
+    const g=ctx, t=cfg.inh;
+    const col = t==="puro"?C["m-puro"]: t==="apy"?C["m-apy"]: C["m-lock"];
+    g.save(); g.fillStyle=col; g.globalAlpha=.9;
+    if(t==="apy"){ g.beginPath(); g.arc(x,y,8,0.5,Math.PI*2-0.5); g.lineTo(x,y); g.closePath(); g.fill(); }
+    else { g.beginPath(); for(let i=0;i<6;i++){ const a=i/6*Math.PI*2; g.lineTo(x+Math.cos(a)*6, y+Math.sin(a)*6); } g.closePath(); g.fill(); }
+    g.restore();
+  },
+  lock(x,y,label){
+    const g=ctx; g.save();
+    g.fillStyle=C["m-lock"]; g.strokeStyle=C["m-lock"]; g.lineWidth=3;
+    g.beginPath(); g.arc(x, y-6, 7, Math.PI, 0); g.stroke();
+    this.rr(x-11, y-6, 22, 17, 3); g.fill();
+    g.fillStyle="#fff"; g.beginPath(); g.arc(x, y+2, 2.5, 0, 7); g.fill();
+    g.restore();
+    this.text(label, x, y-24, 11, C["m-lock"], "center", 700);
+  },
+  chainDraw(beads, ax, ay, alpha, free){
+    // newest bead at anchor; older beads go up the exit tunnel and out into the cytosol
+    const g=ctx; const pts = [];
+    const n = beads.length;
+    for(let i=0;i<n;i++){
+      const k = n-1-i; // 0 = newest
+      let x,y;
+      if(free){ x = ax + Math.sin(k*0.9)*10 - k*2; y = ay - k*9; }
+      else if(k===0){ x=ax; y=ay; }
+      else {
+        // path: anchor -> tunnel mouth (PX+20,180) -> exit (PX+16,118) -> wander up-left
+        const tunnel = [[PX+20,180],[PX+26,160],[PX+22,140],[PX+16,120]];
+        if(k<=tunnel.length){ const tp = tunnel[k-1]; x = k===1? lerp(ax,tp[0],.6) : tp[0]; y = k===1? lerp(ay,tp[1],.6): tp[1]; }
+        else { const j = k-tunnel.length; x = PX+16 - j*13 + Math.sin(j*0.8)*6; y = 118 - 10 - Math.abs(Math.sin(j*0.45))*28 - (j>12? (j-12)*2:0); }
+      }
+      pts.push([x,y,beads[i]]);
+    }
+    g.save(); g.globalAlpha=Math.max(0,alpha);
+    g.strokeStyle=C["m-aa"]; g.lineWidth=2; g.beginPath(); pts.forEach((p,i)=> i?g.lineTo(p[0],p[1]):g.moveTo(p[0],p[1])); g.stroke();
+    pts.forEach(p => { g.beginPath(); g.arc(p[0],p[1],7,0,7); g.fillStyle=C["m-aa"]; g.fill(); g.strokeStyle=C["surface-2"]; g.lineWidth=1.5; g.stroke();
+      g.font=`700 9px ${getFontFam()}`; g.fillStyle="#fff"; g.textAlign="center"; g.textBaseline="middle"; g.fillText(p[2], p[0], p[1]+.5); });
+    g.restore();
+  }
+};
+let fontFam = null;
+function getFontFam(){ return fontFam || (fontFam = '"IBM Plex Sans", system-ui, sans-serif'); }
+
+// ---------------- Legend & table ----------------
+function avgRate(tr){ const last = tr.rows[tr.rows.length-1]; return last && last.t>0 ? last.P/last.t : 0; }
+function renderLegend(){
+  const L = $("legend"); L.textContent = "";
+  trials.forEach(tr => {
+    const b = document.createElement("div"); b.className="trial"; b.setAttribute("role","button"); b.tabIndex=0; b.setAttribute("aria-pressed", tr.id===selectedId);
+    const nm = document.createElement("span"); nm.className="nm"; nm.textContent = `Trial ${tr.n} · ${cfgLabel(tr.cfg)}`; nm.title = nm.textContent;
+    const rt = document.createElement("span"); rt.className="rt"; rt.textContent = tr.done ? `${avgRate(tr).toFixed(2)} µg/min avg` : "running…";
+    const x = document.createElement("button"); x.className="x"; x.type="button"; x.textContent="×"; x.setAttribute("aria-label", `Remove trial ${tr.n}`);
+    x.onclick = e => { e.stopPropagation(); if(tr===current && !tr.done) return; trials = trials.filter(t=>t!==tr); if(selectedId===tr.id) selectedId = trials.length?trials[trials.length-1].id:null; renderLegend(); renderTable(); };
+    if(tr===current && !tr.done) x.disabled = true;
+    b.append(nm,rt,x);
+    const sel = () => { selectedId = tr.id; renderLegend(); renderTable(); };
+    b.onclick = sel; b.onkeydown = e => { if(e.key==="Enter"||e.key===" "){ e.preventDefault(); sel(); } };
+    L.append(b);
+  });
+}
+function tableData(tr){
+  const head = ["Time (min)","Protein (µg)"];
+  const rows = tr.rows.map(r => [r.t, r.P.toFixed(2)]);
+  return {head, rows};
+}
+function renderTable(){
+  const tr = trials.find(t=>t.id===selectedId);
+  const thead = $("table").tHead, tbody = $("table").tBodies[0];
+  thead.textContent = ""; tbody.textContent = "";
+  if(!tr){ const r = tbody.insertRow(); const c = r.insertCell(); c.colSpan=2; c.className="empty"; c.textContent="Data points appear here every minute during a run."; return; }
+  const {head, rows} = tableData(tr);
+  const hr = thead.insertRow(); head.forEach(h => { const th=document.createElement("th"); th.textContent=h; hr.append(th); });
+  rows.forEach((row,i) => { const r = tbody.insertRow(); if(tr.cfg.inh!=="none" && i===Math.ceil(tr.cfg.injT) && tr.cfg.injT>0) r.className="injrow"; row.forEach(v => { r.insertCell().textContent = v; }); });
+  if(tr.cfg.inh!=="none" && tr.cfg.injT>0){ const r = tbody.insertRow(); const c=r.insertCell(); c.colSpan=head.length; c.className="empty"; c.textContent=`Shaded row: first reading after ${INH[tr.cfg.inh].name} injection at t = ${tr.cfg.injT} min`; }
+}
+
+// ---------------- Copy / CSV ----------------
+function note(msg){ $("copyNote").textContent = msg; clearTimeout(note.t); note.t = setTimeout(()=> $("copyNote").textContent="", 4000); }
+function fallbackCopy(text){ const ta = $("copyFallback"); ta.hidden=false; ta.value=text; ta.focus(); ta.select(); note("Select-all is done. Press Ctrl/⌘+C to copy."); }
+$("copyBtn").onclick = () => {
+  const tr = trials.find(t=>t.id===selectedId); if(!tr){ note("Run a trial first."); return; }
+  const {head, rows} = tableData(tr);
+  const text = [`Trial ${tr.n}: ${cfgLabel(tr.cfg)}`, head.map(h=>h.replace("\n"," ")).join("\t"), ...rows.map(r=>r.join("\t"))].join("\n");
+  if(navigator.clipboard && navigator.clipboard.writeText){ navigator.clipboard.writeText(text).then(()=>{ $("copyFallback").hidden=true; note("Copied. Paste into your lab sheet or a spreadsheet."); }, ()=>fallbackCopy(text)); }
+  else fallbackCopy(text);
+};
+function buildCSV(){
+  const q = v => /[",\n]/.test(String(v)) ? `"${String(v).replace(/"/g,'""')}"` : v;
+  const lines = [["Trial","Extract","ATP start (mM)","GTP start (mM)","Inhibitor","Injection time (min)","Time (min)","Protein (µg)"].join(",")];
+  trials.filter(t=>t.rows.length).forEach(tr => tr.rows.forEach(r => lines.push([tr.n, tr.cfg.sys, tr.cfg.A, tr.cfg.G, INH[tr.cfg.inh].name, tr.cfg.inh==="none"?"":tr.cfg.injT, r.t, r.P.toFixed(2)].map(q).join(","))));
+  return lines.join("\n");
+}
+let downloadsNS; // undefined = not yet asked
+if(window.claude && typeof window.claude.use === "function"){ window.claude.use("downloads").then(ns => downloadsNS = ns, () => downloadsNS = null); }
+$("csvBtn").onclick = async () => {
+  if(!trials.some(t=>t.rows.length)){ note("Run a trial first."); return; }
+  const data = buildCSV(), filename = "ribosome-bench-trials.csv";
+  if(downloadsNS){
+    try{ await downloadsNS.save({filename, data}); note("Saved."); }
+    catch(e){ if(e && e.code==="declined") note("Download cancelled."); else { fallbackCopy(data); } }
+    return;
+  }
+  try{
+    const url = URL.createObjectURL(new Blob([data], {type:"text/csv"}));
+    const a = document.createElement("a"); a.href=url; a.download=filename; document.body.append(a); a.click(); a.remove();
+    setTimeout(()=>URL.revokeObjectURL(url), 2000); note("Download started. If nothing saved, use Copy table.");
+  }catch(e){ fallbackCopy(data); }
+};
+
+// ---------------- Boot ----------------
+vis.reset();
+window.addEventListener("resize", resize);
+if(document.fonts && document.fonts.ready) document.fonts.ready.then(resize);
+resize(); onCfgChange(); renderLegend(); renderTable(); refreshUI();
+requestAnimationFrame(frame);
+if(/debug/.test(location.search)) window.__bench = {
+  ff(min){ if(mode==="running"){ advanceSim(min); for(let i=0;i<20;i++) vis.update(0.05); vis.draw(); updateLive(); } return {t:sim.t, P:sim.P, F:sim.F, c:sim.c, A:sim.A, G:sim.G, mode, phase:vis.phase}; },
+  vis: () => ({phase:vis.phase, p:vis.p, pIdx:vis.pIdx, stepping:vis.stepping})
+};
+})();
+</script>
