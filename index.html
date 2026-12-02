@@ -57,7 +57,10 @@ input[type=range]{width:100%;accent-color:var(--accent)}
 .seg button{font:inherit;font-size:12.5px;border:0;background:var(--surface-2);color:var(--muted);padding:7px 6px;cursor:pointer;line-height:1.25}
 .seg button strong{display:block;font-size:13.5px;color:var(--ink);font-weight:600}
 .seg button[aria-pressed="true"]{background:var(--accent-soft);color:var(--ink);box-shadow:inset 0 -2px 0 var(--accent)}
-.inj{display:grid;grid-template-columns:auto 72px auto;align-items:center;gap:6px;font-size:13px;color:var(--muted)}
+.inj{display:grid;grid-template-columns:auto 32px 44px 32px auto;justify-content:start;align-items:center;gap:6px;font-size:13px;color:var(--muted)}
+.inj output{font-family:var(--f-mono);font-size:14px;color:var(--ink);text-align:center;font-variant-numeric:tabular-nums;user-select:none}
+button.step{font:inherit;font-weight:700;font-size:16px;line-height:1;height:32px;border-radius:8px;border:1px solid var(--line);background:var(--surface-2);color:var(--ink);cursor:pointer}
+button.step:disabled{opacity:.45;cursor:not-allowed}
 .btns{display:grid;grid-template-columns:1fr 1fr 1fr;gap:6px}
 button.b{font:inherit;font-weight:600;font-size:13px;border-radius:8px;padding:9px 8px;cursor:pointer;border:1px solid var(--line);background:var(--surface-2);color:var(--ink)}
 button.b.primary{background:var(--accent);color:var(--accent-ink);border-color:var(--accent)}
@@ -122,25 +125,25 @@ tbody tr:last-child td{border-bottom:0}
 
       <div class="group">
         <label class="lbl" for="atp">ATP (initial) <output id="atpOut">3.0 mM</output></label>
-        <input type="range" id="atp" min="0" max="5" step="0.1" value="3">
+        <input type="range" id="atp" min="0" max="5" step="1" value="3">
         <p class="hint">Powers tRNA charging by aminoacyl-tRNA synthetases.</p>
       </div>
       <div class="group">
         <label class="lbl" for="gtp">GTP (initial) <output id="gtpOut">3.0 mM</output></label>
-        <input type="range" id="gtp" min="0" max="5" step="0.1" value="3">
+        <input type="range" id="gtp" min="0" max="5" step="1" value="3">
         <p class="hint">Powers tRNA delivery and translocation by elongation factors.</p>
       </div>
 
       <div class="group">
         <label class="lbl" for="inh">Inhibitor</label>
         <select id="inh">
-          <option value="none">None (control)</option>
+          <option value="none">None</option>
           <option value="chx">Cycloheximide</option>
           <option value="puro">Puromycin</option>
           <option value="cam">Chloramphenicol</option>
-          <option value="apy">Apyrase (degrades ATP and GTP)</option>
+          <option value="apy">Apyrase</option>
         </select>
-        <div class="inj"><label for="injT">Inject at t =</label><input type="number" id="injT" min="0" max="9.5" step="0.5" value="4"><span>min</span></div>
+        <div class="inj"><span id="injLbl">Inject at t =</span><button type="button" class="step" id="injMinus" aria-label="Decrease injection time">&minus;</button><output id="injT" aria-labelledby="injLbl" aria-live="polite">0.0</output><button type="button" class="step" id="injPlus" aria-label="Increase injection time">+</button><span>min</span></div>
       </div>
 
       <div class="group">
@@ -247,6 +250,7 @@ function clamp(x,a,b){ return Math.min(b, Math.max(a, x)); }
 // ---------------- App state ----------------
 const $ = id => document.getElementById(id);
 const SERIES = ["--s1","--s2","--s3","--s4","--s5","--s6"];
+let injTime = 0;   // injection time (min), changed only with the -/+ buttons
 let cfg = readCfg();
 let sim = newSim(cfg);
 let mode = "ready"; // ready | running | paused | done
@@ -257,7 +261,7 @@ let banner = null;  // {text, until}
 function readCfg(){
   return { sys: $("sys80").getAttribute("aria-pressed")==="true" ? "80S" : "70S",
     A: +$("atp").value, G: +$("gtp").value, inh: $("inh").value,
-    injT: Math.min(9.5, Math.max(0, +$("injT").value || 0)) };
+    injT: injTime };
 }
 function cfgLabel(c){
   let s = `${c.sys} · ATP ${c.A.toFixed(1)} · GTP ${c.G.toFixed(1)}`;
@@ -269,14 +273,23 @@ function cfgLabel(c){
 function setSys(s){ $("sys80").setAttribute("aria-pressed", s==="80S"); $("sys70").setAttribute("aria-pressed", s==="70S"); onCfgChange(); }
 $("sys80").onclick = () => setSys("80S");
 $("sys70").onclick = () => setSys("70S");
-["atp","gtp","inh","injT"].forEach(id => $(id).addEventListener("input", onCfgChange));
+["atp","gtp","inh"].forEach(id => $(id).addEventListener("input", onCfgChange));
+function setInj(v){ injTime = Math.round(clamp(v, 0, 8)/2)*2; $("injT").textContent = injTime.toFixed(1); onCfgChange(); }
+$("injMinus").onclick = () => setInj(injTime - 2);
+$("injPlus").onclick = () => setInj(injTime + 2);
 function onCfgChange(){
   $("atpOut").textContent = (+$("atp").value).toFixed(1)+" mM";
   $("gtpOut").textContent = (+$("gtp").value).toFixed(1)+" mM";
-  $("injT").disabled = $("inh").value==="none" || locked();
+  setInjDisabled();
   if(mode==="done") toReady();
   if(mode==="ready"){ cfg = readCfg(); sim = newSim(cfg); vis.reset(); }
   refreshUI();
+}
+function setInjDisabled(){
+  const off = locked() || $("inh").value==="none";
+  $("injMinus").disabled = off || injTime <= 0;
+  $("injPlus").disabled = off || injTime >= 8;
+  $("injT").style.opacity = off ? .45 : 1;
 }
 function locked(){ return mode==="running" || mode==="paused"; }
 function toReady(){ mode="ready"; current=null; cfg=readCfg(); sim=newSim(cfg); vis.reset(); banner=null; }
@@ -291,8 +304,13 @@ $("runBtn").onclick = () => {
   refreshUI();
 };
 $("resetBtn").onclick = () => {
-  if(current && !current.done){ trials = trials.filter(t => t!==current); if(selectedId===current.id) selectedId = trials.length? trials[trials.length-1].id : null; }
-  toReady(); refreshUI(); renderLegend(); renderTable();
+  // Clear every trial and its data table, and put all controls back to their defaults.
+  trials = []; current = null; selectedId = null; trialCount = 0;
+  vis.stepping = false;
+  $("sys80").setAttribute("aria-pressed", "true"); $("sys70").setAttribute("aria-pressed", "false");
+  $("atp").value = 3; $("gtp").value = 3; $("inh").value = "none";
+  injTime = 0; $("injT").textContent = "0.0";
+  mode = "ready"; toReady(); onCfgChange(); renderLegend(); renderTable();
 };
 $("stepBtn").onclick = () => {
   if(mode==="running") mode="paused";
@@ -371,7 +389,7 @@ function diagnose(){
   }
   if(fG < 0.06) return ["Stalled","crit",`No GTP. ${S.ef1} cannot deliver charged tRNAs and ${S.ef2} cannot translocate. Charged tRNAs accumulate in the pool (${Math.round(sim.c*100)}% charged) while the ribosome sits still.`];
   if(cT < 0.08) return ["Stalled","crit",`Almost no charged tRNA (${Math.round(sim.c*100)}%). Without ATP, aminoacyl-tRNA synthetases cannot attach amino acids to tRNAs, so the A-site sits empty.`];
-  const apy = on && cfg.inh==="apy" ? " Apyrase is hydrolyzing the remaining ATP and GTP." : "";
+  const apy = on && cfg.inh==="apy" ? " Apyrase is active." : "";
   if(cT < fG*0.85) return ["Slowed","warn",`ATP-limited: charged tRNA is scarce (${Math.round(sim.c*100)}% charged), so the A-site waits for each delivery.${apy}`];
   if(fG < 0.85) return ["Slowed","warn",`GTP-limited: tRNAs are charged (${Math.round(sim.c*100)}%) but delivery and translocation are slow for lack of GTP, so the ribosome pauses with tRNA in the A-site.${apy}`];
   if(apy) return ["Slowed","warn", apy.trim()];
@@ -393,7 +411,7 @@ function updateLive(){
 function refreshUI(){
   const L = locked();
   ["sys80","sys70","atp","gtp","inh"].forEach(id => $(id).disabled = L);
-  $("injT").disabled = L || $("inh").value==="none";
+  setInjDisabled();
   $("runBtn").textContent = mode==="running" ? "Pause" : mode==="paused" ? "Resume" : mode==="done" ? "Run again" : "Run";
   $("stepBtn").disabled = vis.stepping;
   $("trialTag").textContent = current && !current.done ? `Trial ${current.n}` : `Trial ${trialCount+1}`;
@@ -587,7 +605,7 @@ const vis = {
 
     // inhibitor molecules
     this.inhMols.forEach(m => this.inhMol(m.x + (m.target?0:Math.sin(m.ph)*5), m.y + (m.target?0:Math.cos(m.ph*1.2)*4)));
-    if(cfg.inh==="apy" && inhActive(cfg, sim.t) && mode!=="ready") this.text("Apyrase: ATP → AMP, GTP → GMP", W-12, 388, 11, C["m-apy"], "right", 600);
+    if(cfg.inh==="apy" && inhActive(cfg, sim.t) && mode!=="ready") this.text("Apyrase", W-12, 388, 11, C["m-apy"], "right", 600);
 
     // mRNA (shifted so that P codon is under PX)
     const pStart = UTR5.length + 3*this.pIdx; // nt index of first base of P codon
